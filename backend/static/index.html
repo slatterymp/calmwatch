@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>CalmWatch NYC</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    #map { height: 100vh; width: 100vw; }
+    .legend {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: white;
+      padding: 6px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      box-shadow: 0 0 4px rgba(0,0,0,0.3);
+    }
+  </style>
+</head>
+<body>
+  <div class="legend">CalmWatch NYC · last ~2 hours of 311 incidents</div>
+  <div id="map"></div>
+  <div class="legend">
+  CalmWatch NYC<br/>
+  <span style="font-size: 11px;">● 311 incidents<br/>● FDNY/EMS incidents</span>
+</div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+
+<script>
+  const map = L.map('map').setView([40.7128, -74.0060], 11);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap'
+  }).addTo(map);
+
+  // Debug marker
+  L.marker([40.7580, -73.9855]).addTo(map).bindPopup("Debug marker: Times Square");
+
+  let markers311 = [];
+  let markersCrashes = [];
+  let markersClosures = [];
+
+  async function load311() {
+    try {
+      const res = await fetch('/incidents');
+      const data = await res.json();
+      const incidents = data.incidents || [];
+
+      console.log("311 incidents:", incidents.length);
+
+      markers311.forEach(m => map.removeLayer(m));
+      markers311 = [];
+
+      incidents.forEach(inc => {
+        if (inc.lat == null || inc.lng == null) return;
+
+        const popup = `
+          <strong>${inc.type || '311'}</strong><br/>
+          ${inc.desc || ''}<br/>
+          ${inc.borough || ''}<br/>
+          <small>${inc.created || ''}</small>
+        `;
+
+        const marker = L.circleMarker([inc.lat, inc.lng], {
+          radius: 2
+        });
+
+        marker.addTo(map).bindPopup(popup);
+        markers311.push(marker);
+      });
+
+      console.log("311 markers plotted:", markers311.length);
+    } catch (e) {
+      console.error('Failed to load 311 incidents', e);
+    }
+  }
+
+  async function loadCrashes() {
+    try {
+      const res = await fetch('/crashes');
+      const data = await res.json();
+      const incidents = data.incidents || [];
+
+      console.log("Crash incidents:", incidents.length);
+
+      markersCrashes.forEach(m => map.removeLayer(m));
+      markersCrashes = [];
+
+      incidents.forEach(inc => {
+        if (inc.lat == null || inc.lng == null) return;
+
+        let radius = 4;
+        if (inc.injured > 0) radius = 6;
+        if (inc.killed > 0) radius = 8;
+
+        const street = inc.on_street || '';
+        const cross = inc.cross_street ? ` & ${inc.cross_street}` : '';
+        const location = street || inc.cross_street ? `${street}${cross}` : '';
+
+        const popup = `
+          <strong>Traffic crash</strong><br/>
+          ${inc.severity}<br/>
+          ${inc.borough || ''}<br/>
+          ${location}<br/>
+          <small>${inc.date || ''} ${inc.time || ''}</small>
+        `;
+
+        const marker = L.circleMarker([inc.lat, inc.lng], {
+          radius: radius
+        });
+
+        marker.addTo(map).bindPopup(popup);
+        markersCrashes.push(marker);
+      });
+
+      console.log("Crash markers plotted:", markersCrashes.length);
+    } catch (e) {
+      console.error('Failed to load crash incidents', e);
+    }
+  }
+
+  async function loadClosures() {
+    try {
+      const res = await fetch('/closures');
+      const data = await res.json();
+      const incidents = data.incidents || [];
+
+      console.log("Closure incidents:", incidents.length);
+
+      markersClosures.forEach(m => map.removeLayer(m));
+      markersClosures = [];
+
+      incidents.forEach(inc => {
+        if (inc.lat == null || inc.lng == null) return;
+
+        const locLine = inc.street
+          ? `${inc.street}${inc.from_cross ? " from " + inc.from_cross : ""}${inc.to_cross ? " to " + inc.to_cross : ""}`
+          : "";
+
+        const popup = `
+          <strong>Street closure</strong><br/>
+          ${inc.reason || ''}<br/>
+          ${inc.status || ''}<br/>
+          ${inc.borough || ''}<br/>
+          ${locLine}<br/>
+          <small>${inc.start || ''}${inc.end ? " → " + inc.end : ""}</small>
+        `;
+
+        // Slightly different radius so they stand out
+        const marker = L.circleMarker([inc.lat, inc.lng], {
+          radius: 5
+        });
+
+        marker.addTo(map).bindPopup(popup);
+        markersClosures.push(marker);
+      });
+
+      console.log("Closure markers plotted:", markersClosures.length);
+    } catch (e) {
+      console.error('Failed to load closure incidents', e);
+    }
+  }
+
+  async function loadAll() {
+    await Promise.all([
+      load311(),
+      loadCrashes(),
+      loadClosures()
+    ]);
+  }
+
+  loadAll();
+  // setInterval(loadAll, 60000); // enable auto-refresh later if you want
+</script>
+
+
+
+
+
+</body>
+</html>
